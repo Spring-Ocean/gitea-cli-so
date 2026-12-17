@@ -1,6 +1,6 @@
 # GitHub 持续集成
 
-[CI 工作流](../.github/workflows/ci.yml) 在 push、Pull Request 和手动触发时执行。分支不设过滤，同一分支或 PR 的新运行会取消尚未完成的旧运行。
+[CI 工作流](../.github/workflows/ci.yml) 仅在面向 `main` 的 Pull Request、合入 `main` 分支的 push 及手动触发时执行；其他分支上的普通提交不自动触发。同一分支或 PR 的新运行会取消尚未完成的旧运行。
 
 ## 检查范围
 
@@ -25,7 +25,7 @@ Go 版本来自 `go.mod`，当前锁定为 **1.27.3**。`GOTOOLCHAIN=local` 禁�
 
 - 全部自动测试使用临时目录、合成凭证及回环 API；工作流不需要仓库 Secrets，不运行真实系统凭证库测试。
 - Actions 固定到完整提交 SHA，工作流只授予 `contents: read`；checkout 不保留 Git 凭证，PR 使用 `pull_request` 事件。
-- 普通 push 不启动七版本 Gitea 矩阵。API 兼容变化按影响版本执行隔离集成验证，发布前仍需完成七版本验收，入口见 [集成验证说明](../tests/integration/README.md)。
+- `main` 的常规 CI 不启动七版本 Gitea 矩阵。API 兼容变化按影响版本执行隔离集成验证，发布前仍需完成七版本验收，入口见 [集成验证说明](../tests/integration/README.md)。
 - Windows Server runner 的测试不能替代 Windows 10／11 实机验收；macOS 托管 runner 也不能替代 Terminal／iTerm2、系统凭证及四类 AI 客户端完整 UI 验收。
 - 此 CI 工作流执行持续集成和开发构建验证；版本取自 [VERSION](../cmd/sotea/VERSION)，当前 CI 构建显示 `v0.1.0-rc.5+ci.<commit>`，不创建 GitHub Release。新增的独立 [Release 工作流](releases.md) 仅在版本标签 push 或手动选择标签时打包发布，原生验证通过后才公开附件；正式交付仍按[兼容性与发布状态](compatibility.md)中的验收边界执行。
 

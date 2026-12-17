@@ -252,9 +252,9 @@ go build -o bin/sotea.exe ./cmd/sotea
 
 Source builds read their version from [VERSION](cmd/sotea/VERSION), currently `v0.1.0-rc.5`. CI builds append `+ci.<commit>` for traceability. Development documentation, designs, and acceptance records are kept locally in `devdocs/`, which is ignored by Git. User documentation lives in [docs/](docs/README.md). Instructions for the isolated test environment are in [tests/integration](tests/integration/README.md).
 
-GitHub Actions 在 push 和 PR 时执行格式、依赖、静态分析、竞态回归及 macOS／Windows 原生测试和构建，并在 macOS 验证菜单与 MCP 冒烟。纯公开文档变更跳过 Go 检查。运行范围和本地复现见 [CI 说明](docs/ci.md)。
+GitHub Actions 在面向 `main` 的 PR、合入 `main` 分支的 push 及手动触发时执行格式、依赖、静态分析、竞态回归及 macOS／Windows 原生测试和构建，并在 macOS 验证菜单与 MCP 冒烟；其他分支的普通提交不自动触发。纯公开文档变更跳过 Go 检查。运行范围和本地复现见 [CI 说明](docs/ci.md)。
 
-GitHub Actions checks formatting, dependencies, static analysis, races, and native macOS/Windows tests and builds on pushes and pull requests. macOS also runs menu and MCP smoke checks. Public documentation-only changes skip Go checks. See the [CI guide](docs/ci.md) for scope and local commands.
+GitHub Actions runs formatting, dependency, static analysis, race, and native macOS/Windows test and build checks on pull requests to `main`, pushes to `main`, and manual dispatches, plus menu and MCP smoke checks on macOS. Ordinary commits on other branches do not trigger CI automatically. Public documentation-only changes skip Go checks. See the [CI guide](docs/ci.md) for scope and local commands.
 
 ## 许可证 / License
 
