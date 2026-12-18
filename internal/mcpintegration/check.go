@@ -77,7 +77,7 @@ func (s Snapshot) Check(ctx context.Context) (result CheckResult, resultErr erro
 			seen[tool.Name] = true
 		}
 		result.Tools += len(tools.Tools)
-		if result.Tools > 32 || (tools.NextCursor != "" && tools.NextCursor == cursor) {
+		if result.Tools > 41 || (tools.NextCursor != "" && tools.NextCursor == cursor) {
 			return result, app.Wrap(app.ConfigError, "MCP discovery exceeded the expected sotea tool catalog.", nil)
 		}
 		if tools.NextCursor == "" {
@@ -85,7 +85,7 @@ func (s Snapshot) Check(ctx context.Context) (result CheckResult, resultErr erro
 		}
 		cursor = tools.NextCursor
 	}
-	expected := 27
+	expected := 36
 	if s.Launch.AllowWrite {
 		expected += 3
 	}

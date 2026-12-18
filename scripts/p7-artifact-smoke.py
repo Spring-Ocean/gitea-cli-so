@@ -134,7 +134,7 @@ def macos_lifecycle(binary, previous, directory):
     environment.update(SOTEA_INSTANCE="team", SOTEA_REPO="team/repo")
     client = module.Client(target, configuration, environment, workspace, write=False, raw=False)
     try:
-        assert len(client.request("tools/list", {})["tools"]) == 28
+        assert len(client.request("tools/list", {})["tools"]) == 37
         client.tool("context_get")
     finally:
         client.close()
@@ -149,7 +149,7 @@ def macos_lifecycle(binary, previous, directory):
     return {"status": "passed", "previous_version": old_version, "previous_sha256": old_hash,
             "installed_version": version, "configuration_format": 1,
             "checks": ["archive_content_hashes", "user_install_and_path", "space_unicode_path", "git_passthrough",
-                       "mcp_28_tools_context_and_eof", "development_binary_upgrade_preserves_config", "failed_staging_keeps_old_program",
+                       "mcp_37_tools_context_and_eof", "development_binary_upgrade_preserves_config", "failed_staging_keeps_old_program",
                        "unsupported_config_rejected_unchanged", "backup_rollback", "uninstall_preserves_config"],
             "scope": "macOS local filesystem and synthetic configuration; no Gatekeeper download or Windows execution"}
 

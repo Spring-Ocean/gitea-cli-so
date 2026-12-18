@@ -225,7 +225,7 @@ def smoke(binary, version):
                                 protocol="2025-11-25" if user == "p0-owner" else "2025-06-18")
                 clients.append(client)
             owner, reviewer = clients
-            assert len(owner.request("tools/list", {})["tools"]) == 32
+            assert len(owner.request("tools/list", {})["tools"]) == 41
             assert first(owner.tool("instance_info"))["raw_version"] == version
             assert first(owner.tool("auth_status", {"check": True}))["account"] == "p0-owner"
             owner.tool("context_get")
@@ -237,7 +237,7 @@ def smoke(binary, version):
             for name in ("repo_assignee_list", "branch_list", "tag_list", "commit_list", "label_list", "milestone_list"):
                 owner.tool(name)
             owner.tool("commit_status", {"ref": "main"})
-            checks.append("both_protocols_32_tools_identity_catalog_common_reads_cli_parity")
+            checks.append("both_protocols_41_tools_identity_catalog_common_reads_cli_parity")
             issue_result = owner.action("issue.create", {"title": prefix, "body": "MCP issue"})
             issue_number = first(issue_result)["issue"]["number"]
             owner.tool("issue_list", {"q": prefix})

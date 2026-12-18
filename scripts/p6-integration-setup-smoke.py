@@ -143,7 +143,7 @@ def scenario(binary, client, scope, follow=False):
             terminal.send(b"\x1b")
             assert_entry(path, client, set(), follow=follow)
             terminal.choose("MCP integrations · " + client + " · managed", "Check connection")
-            terminal.wait("28 tools discovered" if follow else "27 tools discovered")
+            terminal.wait("37 tools discovered" if follow else "36 tools discovered")
             terminal.send(b"\x1b")
             terminal.choose("MCP integrations · " + client + " · managed", "Update integration")
             setup_steps(terminal, directory, write=True, raw=True, local=True, account=account,
@@ -153,7 +153,7 @@ def scenario(binary, client, scope, follow=False):
             terminal.send(b"\x1b")
             assert_entry(path, client, {"--allow-write", "--allow-raw-api", "--workdir"})
             terminal.choose("MCP integrations · " + client + " · managed", "Check connection")
-            terminal.wait("32 tools discovered")
+            terminal.wait("41 tools discovered")
             terminal.send(b"\x1b")
             if client == "Codex" and scope == "project":
                 before = read_config(path, client)["mcp_servers"]["sotea"]
@@ -188,7 +188,7 @@ def scenario(binary, client, scope, follow=False):
             terminal.close()
         finally:
             terminal.abort()
-    return {"client": client, "scope": scope, "status": "passed", "follow_workspace": follow, "discovered_tools": [28 if follow else 27, 32]}
+    return {"client": client, "scope": scope, "status": "passed", "follow_workspace": follow, "discovered_tools": [37 if follow else 36, 41]}
 
 
 def main():

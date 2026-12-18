@@ -1,4 +1,4 @@
-# 在真实 Windows 主机核验候选文件、配置、Git、MCP 与原生替换失败保护。
+﻿# 在真实 Windows 主机核验候选文件、配置、Git、MCP 与原生替换失败保护。
 # 只使用临时目录和回环地址，不调用远端业务、不访问开发者账号或凭证。
 param(
     [string]$Binary = (Join-Path $PSScriptRoot 'sotea.exe'),
@@ -177,7 +177,7 @@ try {
     $mcpProcess.StandardInput.WriteLine('{"jsonrpc":"2.0","method":"notifications/initialized"}')
     $mcpProcess.StandardInput.Flush()
     $inventory = Invoke-McpRequest -RequestId 2 -Method 'tools/list' -Parameters @{}
-    if (@($inventory.tools).Count -ne 27) { throw 'Unexpected default MCP tool count.' }
+    if (@($inventory.tools).Count -ne 36) { throw 'Unexpected default MCP tool count.' }
     $contextResult = Invoke-McpRequest -RequestId 3 -Method 'tools/call' -Parameters @{ name = 'sotea_context_get'; arguments = @{ instance = 'team' } }
     if ($contextResult.isError -or $contextResult.structuredContent.status -ne 'success') {
         throw 'MCP context resolution failed.'
@@ -186,7 +186,7 @@ try {
     if (-not $mcpProcess.WaitForExit(15000) -or $mcpProcess.ExitCode -ne 0 -or -not $diagnosticTask.Wait(5000) -or $diagnosticTask.Result -ne '') {
         throw 'MCP EOF or diagnostic isolation failed.'
     }
-    $record.checks += 'mcp_27_readonly_tools_context_and_eof'
+    $record.checks += 'mcp_36_readonly_tools_context_and_eof'
     Remove-Item -LiteralPath $installed
     if ((Get-FileHash -LiteralPath $configuration).Hash -ne $configurationHash) {
         throw 'The installation lifecycle changed configuration.'

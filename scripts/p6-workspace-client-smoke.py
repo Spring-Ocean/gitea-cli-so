@@ -104,7 +104,7 @@ def codex_workspace(binary, root):
             thread_id = thread["thread"]["id"]
             inventory = request("mcpServerStatus/list", {"threadId": thread_id, "serverName": "sotea_workspace_test"})
             item = next(item for item in inventory["data"] if item["name"] == "sotea_workspace_test")
-            if len(item["tools"]) != 28:
+            if len(item["tools"]) != 37:
                 raise RuntimeError("The follow-workspace server did not expose its local Git tool.")
             result = request("mcpServer/tool/call", {"threadId": thread_id, "server": "sotea_workspace_test",
                                                     "tool": "sotea_git_context", "arguments": {}})
