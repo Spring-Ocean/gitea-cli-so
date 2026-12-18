@@ -1,7 +1,7 @@
 # sotea
 
-[![Version: v0.1.0-rc.5](https://img.shields.io/badge/Version-v0.1.0--rc.5-blue?style=flat-square)](cmd/sotea/VERSION)
-[![Status: Pre-release](https://img.shields.io/badge/Status-Pre--release-orange?style=flat-square)](docs/compatibility.md#发布状态与问题反馈)
+[![Version: v1.0.0](https://img.shields.io/badge/Version-v1.0.0-blue?style=flat-square)](cmd/sotea/VERSION)
+[![Status: Stable](https://img.shields.io/badge/Status-Stable-green?style=flat-square)](docs/compatibility.md#发布状态与问题反馈)
 [![CI](https://github.com/Spring-Ocean/gitea-cli-so/actions/workflows/ci.yml/badge.svg)](https://github.com/Spring-Ocean/gitea-cli-so/actions/workflows/ci.yml)
 [![Release](https://github.com/Spring-Ocean/gitea-cli-so/actions/workflows/release.yml/badge.svg)](https://github.com/Spring-Ocean/gitea-cli-so/actions/workflows/release.yml)
 [![Go: 1.27.3](https://img.shields.io/badge/Go-1.27.3-00ADD8?style=flat-square&logo=go&logoColor=white)](go.mod)
@@ -96,9 +96,9 @@ Choose a client, instance, account, local access mode, and permissions step by s
 
 Install the prebuilt executable for your platform and add it to PATH. Go is not required at runtime. See the [installation guide](docs/installation.md) for installation, upgrades, and removal.
 
-从对应 GitHub Release 获取安装脚本，可首次安装当前 RC；自动选择平台、校验 SHA-256，并配置用户 PATH。已有程序不会被覆盖。默认不传版本参数时安装最新稳定版，RC 必须指定版本。
+从对应 GitHub Release 获取安装脚本，可首次安装当前版本 `v1.0.0`；自动选择平台、校验 SHA-256，并配置用户 PATH。已有程序不会被覆盖。默认不传版本参数时安装最新稳定版，也可显式指定版本。
 
-Use the commands below to install this RC from its GitHub Release assets. Installers select the platform, verify SHA-256, and configure your user PATH. Existing installations are never overwritten. Without a version argument, installers select the latest stable release; an RC requires an explicit version.
+Use the commands below to install `v1.0.0` from its GitHub Release assets. Installers select the platform, verify SHA-256, and configure your user PATH. Existing installations are never overwritten. Without a version argument, installers select the latest stable release; you can also pass an explicit version.
 
 **macOS · Terminal / iTerm2**
 
@@ -108,16 +108,16 @@ Use the commands below to install this RC from its GitHub Release assets. Instal
     installer=$(mktemp)
     trap 'rm -f "$installer"' EXIT
     curl --proto '=https' --proto-redir '=https' --tlsv1.2 -fsSL \
-        https://github.com/Spring-Ocean/gitea-cli-so/releases/download/v0.1.0-rc.5/install.sh \
+        https://github.com/Spring-Ocean/gitea-cli-so/releases/download/v1.0.0/install.sh \
         -o "$installer"
-    sh "$installer" --version v0.1.0-rc.5
+    sh "$installer" --version v1.0.0
 )
 ```
 
 **Windows · PowerShell 5.1 / PowerShell**
 
 ```powershell
-& ([scriptblock]::Create([Text.Encoding]::UTF8.GetString((Invoke-WebRequest -UseBasicParsing -ErrorAction Stop -Uri 'https://github.com/Spring-Ocean/gitea-cli-so/releases/download/v0.1.0-rc.5/install.ps1').RawContentStream.ToArray()).TrimStart([char]0xFEFF))) -Version v0.1.0-rc.5
+& ([scriptblock]::Create([Text.Encoding]::UTF8.GetString((Invoke-WebRequest -UseBasicParsing -ErrorAction Stop -Uri 'https://github.com/Spring-Ocean/gitea-cli-so/releases/download/v1.0.0/install.ps1').RawContentStream.ToArray()).TrimStart([char]0xFEFF))) -Version v1.0.0
 ```
 
 也可以手动下载对应平台压缩包和 SHA256SUMS，校验后安装。发布维护流程见 [Release 说明](docs/releases.md)。安装完成后，重新打开终端并执行：
@@ -215,9 +215,9 @@ Model calls follow the sotea parameter contract. See the [MCP agent guide](docs/
 
 ## 平台与当前状态 / Platforms and current status
 
-当前版本为 **v0.1.0-rc.5**，是增加 GitHub 凭证复用、匿名模式及限流诊断的小型修复预发布版。
+当前版本为 **v1.0.0**，在 `v0.1.0-rc.5` 基础上补齐了 Wiki CRUD 与修订历史、远端代码/目录树/分支对比、PR Diff/Patch 与代码行级审查、Issue/PR 评论编辑删除，以及全量 MCP 工具与写入 `action` 的示例和版本能力门控。
 
-The current version is **v0.1.0-rc.5**, a small bug-fix prerelease adding GitHub credential reuse, anonymous mode, and rate-limit diagnostics.
+The current version is **v1.0.0**, building on `v0.1.0-rc.5` with Wiki CRUD and revisions, remote code/tree/branch comparison, PR Diff/Patch and inline line-level reviews, Issue/PR comment edit/delete, and full MCP tool/action examples with explicit version capability gating.
 
 目标平台为 macOS 15 起的 arm64／amd64，以及 Windows 10 22H2／Windows 11 的 amd64。Git 集成功能基线为 Git 2.43。
 
@@ -252,7 +252,9 @@ go build -o bin/sotea.exe ./cmd/sotea
 .\bin\sotea.exe version
 ```
 
-普通源码构建从 [VERSION](cmd/sotea/VERSION) 读取版本，当前显示 `v0.1.0-rc.5`；CI 构建附加 `+ci.<commit>` 标识。开发文档、设计与验收记录保存在本地 `devdocs/`，该目录已加入 Git 忽略规则；对外使用文档统一放在 [docs/](docs/README.md)。隔离测试环境的执行说明保留在 [tests/integration](tests/integration/README.md)。
+普通源码构建从 [VERSION](cmd/sotea/VERSION) 读取版本，当前显示 `v1.0.0`；CI 构建附加 `+ci.<commit>` 标识。开发文档、设计与验收记录保存在本地 `devdocs/`，该目录已加入 Git 忽略规则；对外使用文档统一放在 [docs/](docs/README.md)。隔离测试环境的执行说明保留在 [tests/integration](tests/integration/README.md)。
+
+Source builds read their version from [VERSION](cmd/sotea/VERSION), currently `v1.0.0`. CI builds append `+ci.<commit>` for traceability. Development documentation, designs, and acceptance records are kept locally in `devdocs/`, which is ignored by Git. User documentation lives in [docs/](docs/README.md). Instructions for the isolated test environment are in [tests/integration](tests/integration/README.md).
 
 Source builds read their version from [VERSION](cmd/sotea/VERSION), currently `v0.1.0-rc.5`. CI builds append `+ci.<commit>` for traceability. Development documentation, designs, and acceptance records are kept locally in `devdocs/`, which is ignored by Git. User documentation lives in [docs/](docs/README.md). Instructions for the isolated test environment are in [tests/integration](tests/integration/README.md).
 

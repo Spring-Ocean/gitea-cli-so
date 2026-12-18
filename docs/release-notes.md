@@ -56,21 +56,9 @@ Windows · PowerShell 5.1 / PowerShell:
 
 ### 最新稳定版通用安装入口（`releases/latest`） / Latest stable release general entry (`releases/latest`)
 
-以下命令会始终安装最新稳定版：
+若需始终安装最新稳定版，可使用通用入口地址（不带版本参数）：macOS 为 `curl -fsSL https://github.com/Spring-Ocean/gitea-cli-so/releases/latest/download/install.sh | sh`；Windows 为 `& ([scriptblock]::Create([Text.Encoding]::UTF8.GetString((Invoke-WebRequest -UseBasicParsing -ErrorAction Stop -Uri 'https://github.com/Spring-Ocean/gitea-cli-so/releases/latest/download/install.ps1').RawContentStream.ToArray()).TrimStart([char]0xFEFF)))`。
 
-The following commands always install the latest stable release:
-
-macOS · Terminal / iTerm2:
-
-```sh
-curl -fsSL https://github.com/Spring-Ocean/gitea-cli-so/releases/latest/download/install.sh | sh
-```
-
-Windows · PowerShell 5.1 / PowerShell:
-
-```powershell
-& ([scriptblock]::Create([Text.Encoding]::UTF8.GetString((Invoke-WebRequest -UseBasicParsing -ErrorAction Stop -Uri 'https://github.com/Spring-Ocean/gitea-cli-so/releases/latest/download/install.ps1').RawContentStream.ToArray()).TrimStart([char]0xFEFF)))
-```
+To always install the latest stable release without pinning a version, use `curl -fsSL https://github.com/Spring-Ocean/gitea-cli-so/releases/latest/download/install.sh | sh` on macOS or `& ([scriptblock]::Create([Text.Encoding]::UTF8.GetString((Invoke-WebRequest -UseBasicParsing -ErrorAction Stop -Uri 'https://github.com/Spring-Ocean/gitea-cli-so/releases/latest/download/install.ps1').RawContentStream.ToArray()).TrimStart([char]0xFEFF)))` on Windows.
 
 ## 升级 / Upgrade
 
