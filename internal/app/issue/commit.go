@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/Spring-Ocean/gitea-cli-so/internal/app"
+	"github.com/Spring-Ocean/gitea-cli-so/internal/compat"
 	"github.com/Spring-Ocean/gitea-cli-so/internal/gitea"
 )
 
@@ -150,6 +151,31 @@ func (s Service) execute(ctx context.Context, client *gitea.Client, base string,
 			return execution, app.Success, nil
 		}
 		return finish(execution, "comment", err)
+	case "issue.comment.edit":
+		if _, ownErr := VerifyCommentOwnership(ctx, client, base, prepared.number, request.CommentID); ownErr != nil {
+			return execution, app.Failed, s.Version.ClassifyError(compat.CapCommentManage, ownErr)
+		}
+		var comment Comment
+		commentPath := base + "/issues/comments/" + strconv.FormatInt(request.CommentID, 10)
+		err = send(ctx, client, http.MethodPatch, commentPath, map[string]any{"body": *request.Changes.Body}, &comment)
+		if err != nil {
+			return finish(execution, "comment_edit", s.Version.ClassifyError(compat.CapCommentManage, err))
+		}
+		if comment.ID < 1 || comment.Body != *request.Changes.Body {
+			return finish(execution, "comment_edit", app.Wrap(app.ResultUnknown, "The edited comment could not be verified. Check comments before retrying.", nil))
+		}
+		execution.Steps = append(execution.Steps, app.Item{
+			Target: "comment_edit",
+			Status: app.Success,
+			Data:   comment,
+		})
+		return execution, app.Success, nil
+	case "issue.comment.delete":
+		if _, ownErr := VerifyCommentOwnership(ctx, client, base, prepared.number, request.CommentID); ownErr != nil {
+			return execution, app.Failed, s.Version.ClassifyError(compat.CapCommentManage, ownErr)
+		}
+		err = deleteComment(ctx, client, s.Version, base, request.CommentID)
+		return finish(execution, "comment_delete", err)
 	case "issue.edit":
 		fields := patchFields(request.Changes)
 		if len(fields) > 0 {

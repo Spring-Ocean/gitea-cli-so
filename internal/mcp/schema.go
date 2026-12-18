@@ -94,22 +94,53 @@ func readSchema(name string) schema {
 		fields["author"] = textSchema(true)
 	case "release_list":
 		fields["q"] = textSchema(false)
+	case "wiki_list":
+		fields["q"] = textSchema(false)
+	case "repo_compare":
+		fields["base"] = textSchema(true)
+		fields["head"] = textSchema(true)
+		required = append(required, "base", "head")
+	case "repo_content":
+		fields["filepath"] = textSchema(false)
+		fields["ref"] = textSchema(true)
+	case "repo_raw":
+		fields["filepath"] = textSchema(true)
+		fields["ref"] = textSchema(true)
+		required = append(required, "filepath")
+	case "repo_tree":
+		fields["ref"] = textSchema(true)
+		fields["recursive"] = schema{"type": "boolean"}
 	}
 	switch name {
-	case "issue_view", "issue_label_list", "issue_comment_list", "pr_view", "pr_files", "pr_commits", "pr_comment_list", "pr_review_list":
+	case "issue_view", "issue_label_list", "issue_comment_list", "pr_view", "pr_files", "pr_commits", "pr_comment_list", "pr_review_list", "pr_diff":
 		fields["index"] = integerSchema(1)
 		required = append(required, "index")
+	case "pr_review_comments":
+		fields["index"] = integerSchema(1)
+		fields["review_id"] = integerSchema(1)
+		required = append(required, "index", "review_id")
 	case "release_view", "release_asset_list":
 		fields["tag"] = textSchema(true)
 		required = append(required, "tag")
+	case "wiki_view", "wiki_revisions":
+		fields["page_name"] = textSchema(true)
+		required = append(required, "page_name")
+	}
+	if name == "pr_diff" {
+		fields["format"] = enumSchema("diff", "patch")
 	}
 	switch name {
-	case "context_get", "instance_info", "auth_status", "repo_view", "issue_view", "pr_view", "release_view", "commit_status", "git_context", "issue_label_list":
+	case "context_get", "instance_info", "auth_status", "repo_view", "issue_view", "pr_view", "pr_diff", "release_view", "wiki_view", "repo_content", "repo_raw", "commit_status", "git_context", "issue_label_list":
 	default:
 		fields["page"] = integerSchema(1)
 		fields["limit"] = schema{"type": "integer", "minimum": 1, "maximum": 100}
 	}
-	return objectSchema(fields, required...)
+	describeInputFields(fields)
+	result := objectSchema(fields, required...)
+	if examples := toolExamples(name); len(examples) > 0 {
+		result["examples"] = examples
+	}
+	return result
 }
 
 // changesSchema 固定编辑字段，明确 null 不等于清空。
@@ -134,6 +165,13 @@ func changesSchema(kind string) schema {
 			"prerelease": schema{"type": "boolean"},
 		}
 	}
+	if kind == "wiki" {
+		fields = schema{
+			"title":   textSchema(true),
+			"content": textSchema(false),
+			"message": textSchema(false),
+		}
+	}
 	describeInputFields(fields)
 	result := objectSchema(fields)
 	result["minProperties"] = 1
@@ -156,13 +194,15 @@ func actionSchema(action string) schema {
 			fields["teams"] = listSchema(textSchema(true), 0)
 			required = append(required, "base", "head")
 		}
-	case "issue.edit", "pr.edit", "release.edit":
+	case "issue.edit", "pr.edit", "release.edit", "wiki.edit":
 		kind := "issue"
-		if action == "pr.edit" {
+		switch action {
+		case "pr.edit":
 			kind = "pr"
-		}
-		if action == "release.edit" {
+		case "release.edit":
 			kind = "release"
+		case "wiki.edit":
+			kind = "wiki"
 		}
 		fields["changes"] = changesSchema(kind)
 		required = append(required, "changes")
@@ -172,6 +212,13 @@ func actionSchema(action string) schema {
 	case "issue.comment.add", "pr.comment.add":
 		fields["body"] = textSchema(true)
 		required = append(required, "body")
+	case "issue.comment.edit", "pr.comment.edit":
+		fields["comment_id"] = integerSchema(1)
+		fields["body"] = textSchema(true)
+		required = append(required, "comment_id", "body")
+	case "issue.comment.delete", "pr.comment.delete":
+		fields["comment_id"] = integerSchema(1)
+		required = append(required, "comment_id")
 	case "issue.assignee.add", "issue.assignee.remove":
 		fields["users"] = listSchema(textSchema(true), 1)
 		required = append(required, "users")
@@ -186,7 +233,20 @@ func actionSchema(action string) schema {
 		fields["body"] = textSchema(false)
 		fields["commit_id"] = textSchema(true)
 		fields["review_id"] = integerSchema(1)
+		lineItemFields := schema{
+			"path":         textSchema(true),
+			"body":         textSchema(true),
+			"new_position": integerSchema(1),
+			"old_position": integerSchema(1),
+		}
+		describeInputFields(lineItemFields)
+		lineItemSchema := objectSchema(lineItemFields, "path", "body")
+		lineItemSchema["anyOf"] = []schema{{"required": []string{"new_position"}}, {"required": []string{"old_position"}}}
+		fields["comments"] = listSchema(lineItemSchema, 1)
 		required = append(required, "event")
+	case "pr.review.delete":
+		fields["review_id"] = integerSchema(1)
+		required = append(required, "review_id")
 	case "pr.merge":
 		fields["method"] = enumSchema("merge", "squash", "rebase", "rebase-merge", "fast-forward-only")
 		fields["delete_branch"] = schema{"type": "boolean"}
@@ -205,11 +265,22 @@ func actionSchema(action string) schema {
 		fields["file_path"] = textSchema(true)
 		fields["name"] = textSchema(true)
 		required = append(required, "file_path")
+	case "wiki.create":
+		fields = schema{
+			"title":   textSchema(true),
+			"content": textSchema(false),
+			"message": textSchema(false),
+		}
+		required = append(required, "title", "content")
+	case "wiki.delete":
 	case "api.request":
 		return apiSchema(false)
 	}
 	switch action {
-	case "issue.create", "pr.create", "issue.close", "issue.reopen", "pr.close", "pr.reopen", "release.create":
+	case "issue.create", "pr.create", "issue.close", "issue.reopen", "pr.close", "pr.reopen", "release.create", "wiki.create":
+	case "wiki.edit", "wiki.delete":
+		fields["page_name"] = textSchema(true)
+		required = append(required, "page_name")
 	case "release.edit", "release.asset.upload":
 		fields["tag"] = textSchema(true)
 		required = append(required, "tag")
@@ -220,6 +291,9 @@ func actionSchema(action string) schema {
 	describeInputFields(fields)
 	result := objectSchema(fields, required...)
 	result["description"] = "Parameters for " + action + "; use only these sotea fields."
+	if examples := actionExamples(action); len(examples) > 0 {
+		result["examples"] = examples
+	}
 	if action == "pr.reviewer.add" {
 		result["anyOf"] = []schema{{"required": []string{"users"}}, {"required": []string{"teams"}}}
 	}
@@ -272,7 +346,15 @@ func apiSchema(read bool) schema {
 		}, "files")
 	}
 	describeInputFields(fields)
-	return objectSchema(fields, "method", "path")
+	result := objectSchema(fields, "method", "path")
+	if read {
+		if examples := toolExamples("api_read"); len(examples) > 0 {
+			result["examples"] = examples
+		}
+	} else if examples := actionExamples("api.request"); len(examples) > 0 {
+		result["examples"] = examples
+	}
+	return result
 }
 
 // errorSchema 固定公开错误字段，不允许底层 cause 或认证数据混入结果。
@@ -322,8 +404,13 @@ func resultSchema() schema {
 // writeActions 是首版已确认的封闭动作集合。
 // 新动作必须同步应用适配、输入 Schema、文档及验收，不能仅追加名称。
 var writeActions = []string{
-	"issue.create", "issue.edit", "issue.close", "issue.reopen", "issue.comment.add",
+	"issue.create", "issue.edit", "issue.close", "issue.reopen",
+	"issue.comment.add", "issue.comment.edit", "issue.comment.delete",
 	"issue.assignee.add", "issue.assignee.remove", "issue.label.add", "issue.label.remove",
-	"pr.create", "pr.edit", "pr.close", "pr.reopen", "pr.comment.add", "pr.review.create", "pr.reviewer.add", "pr.merge",
-	"release.create", "release.edit", "release.asset.upload", "api.request",
+	"pr.create", "pr.edit", "pr.close", "pr.reopen",
+	"pr.comment.add", "pr.comment.edit", "pr.comment.delete",
+	"pr.review.create", "pr.review.delete", "pr.reviewer.add", "pr.merge",
+	"release.create", "release.edit", "release.asset.upload",
+	"wiki.create", "wiki.edit", "wiki.delete",
+	"api.request",
 }

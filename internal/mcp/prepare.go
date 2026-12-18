@@ -13,6 +13,7 @@ import (
 	"github.com/Spring-Ocean/gitea-cli-so/internal/app/release"
 	"github.com/Spring-Ocean/gitea-cli-so/internal/app/repository"
 	"github.com/Spring-Ocean/gitea-cli-so/internal/app/session"
+	"github.com/Spring-Ocean/gitea-cli-so/internal/app/wiki"
 	"github.com/Spring-Ocean/gitea-cli-so/internal/app/write"
 )
 
@@ -38,25 +39,30 @@ type changeInput struct {
 	Target     string    `json:"target"`
 	Draft      *bool     `json:"draft"`
 	Prerelease *bool     `json:"prerelease"`
+	Content    *string   `json:"content"`
+	Message    *string   `json:"message"`
 }
 
 // actionInput 供各动作严格分支解码，不作为发现 Schema 的公共全集。
 // 同名字段只有一个来源，changes 用于编辑，创建采用顶层存在性。
 type actionInput struct {
 	changeInput
-	Index        int64       `json:"index"`
-	Indices      []int64     `json:"indices"`
-	Changes      changeInput `json:"changes"`
-	Head         string      `json:"head"`
-	Users        []string    `json:"users"`
-	Teams        []string    `json:"teams"`
-	Event        string      `json:"event"`
-	Commit       string      `json:"commit_id"`
-	ReviewID     int64       `json:"review_id"`
-	Method       string      `json:"method"`
-	DeleteBranch bool        `json:"delete_branch"`
-	Tag          string      `json:"tag"`
-	File         string      `json:"file_path"`
+	Index        int64                           `json:"index"`
+	Indices      []int64                         `json:"indices"`
+	Changes      changeInput                     `json:"changes"`
+	Head         string                          `json:"head"`
+	Users        []string                        `json:"users"`
+	Teams        []string                        `json:"teams"`
+	Event        string                          `json:"event"`
+	Commit       string                          `json:"commit_id"`
+	ReviewID     int64                           `json:"review_id"`
+	Comments     []pullrequest.ReviewLineComment `json:"comments"`
+	CommentID    int64                           `json:"comment_id"`
+	PageName     string                          `json:"page_name"`
+	Method       string                          `json:"method"`
+	DeleteBranch bool                            `json:"delete_branch"`
+	Tag          string                          `json:"tag"`
+	File         string                          `json:"file_path"`
 }
 
 // issueChanges 将公共字段显式映射到已有共同版本输入。
@@ -260,7 +266,7 @@ func (h *Host) prepareOperation(ctx context.Context, state session.State, input 
 		numbers = []int64{args.Index}
 	}
 	changes := args.changeInput
-	if strings.HasSuffix(input.Action, ".edit") {
+	if input.Action == "issue.edit" || input.Action == "pr.edit" || input.Action == "release.edit" || input.Action == "wiki.edit" {
 		changes = args.Changes
 	}
 	switch {
@@ -275,6 +281,7 @@ func (h *Host) prepareOperation(ctx context.Context, state session.State, input 
 		request := issue.Request{
 			Operation: input.Action,
 			Numbers:   numbers,
+			CommentID: args.CommentID,
 			Changes:   issueChanges(changes),
 			Users:     args.Users,
 		}
@@ -307,6 +314,7 @@ func (h *Host) prepareOperation(ctx context.Context, state session.State, input 
 		request := pullrequest.Request{
 			Operation:    input.Action,
 			Numbers:      numbers,
+			CommentID:    args.CommentID,
 			Changes:      issueChanges(changes),
 			Base:         changes.Base,
 			Head:         args.Head,
@@ -315,6 +323,7 @@ func (h *Host) prepareOperation(ctx context.Context, state session.State, input 
 			Event:        args.Event,
 			Commit:       args.Commit,
 			ReviewID:     args.ReviewID,
+			Comments:     args.Comments,
 			Method:       args.Method,
 			DeleteBranch: args.DeleteBranch,
 		}
@@ -387,6 +396,34 @@ func (h *Host) prepareOperation(ctx context.Context, state session.State, input 
 			if input.Action == "release.asset.upload" {
 				current.Auth.HTTPOptions.Timeout = h.options.UploadTimeout
 			}
+			result, err := current.Commit(ctx, plan)
+			return businessResponse(state, result, err)
+		}
+	case strings.HasPrefix(input.Action, "wiki."):
+		application := wiki.Service{Service: service}
+		request := wiki.Request{
+			Operation: input.Action,
+			Page:      args.PageName,
+			Title:     changes.Title,
+			Content:   changes.Content,
+			Message:   changes.Message,
+		}
+		plan, err := application.Prepare(ctx, request)
+		if err != nil {
+			return nil, err
+		}
+		operation.preview, err = plan.Preview()
+		if err != nil {
+			return nil, err
+		}
+		operation.memory, err = plan.MemoryBytes()
+		if err != nil {
+			return nil, err
+		}
+		operation.apply = func(ctx context.Context, observed func()) response {
+			current := application
+			current.Auth.HTTPOptions.OnWrite = observed
+			current.Auth.HTTPOptions.Timeout = h.options.WriteTimeout
 			result, err := current.Commit(ctx, plan)
 			return businessResponse(state, result, err)
 		}

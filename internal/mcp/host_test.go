@@ -237,7 +237,7 @@ func TestCompleteModeDiscoveryAndStrictBranches(t *testing.T) {
 		write, raw, local bool
 		count             int
 	}{
-		{false, false, false, 27}, {true, false, false, 30}, {false, true, false, 28}, {true, true, true, 32},
+		{false, false, false, 36}, {true, false, false, 39}, {false, true, false, 37}, {true, true, true, 41},
 	} {
 		t.Run(fmt.Sprintf("%t-%t-%t", test.write, test.raw, test.local), func(t *testing.T) {
 			options := Options{

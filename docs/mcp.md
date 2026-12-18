@@ -36,7 +36,7 @@ Codex 向导只添加 `[mcp_servers.sotea]` 子表，保留已有的 `[mcp_serve
 | 设置 | 提供能力 |
 | --- | --- |
 | 默认 | 远端只读与诊断。 |
-| Business writes | 通过 prepare／commit／status 执行 Issue、PR、Release 的既有业务写操作。 |
+| Business writes | 通过 prepare／commit／status 执行 Issue、PR（含行级审查与审查删除）、Release、Wiki 与评论编辑删除等业务写操作。 |
 | Raw API | 原始 API 读取；同时开启 Business writes 才允许原始 API 写入。 |
 | 有效的本地访问模式 | 授权根内固定 Git 读取与允许的文件输入。 |
 
@@ -48,7 +48,7 @@ Codex 向导只添加 `[mcp_servers.sotea]` 子表，保留已有的 `[mcp_serve
 
 专用工具使用 sotea 字段，不直接接受 Gitea API payload：Release 创建为 params.tag／params.target，不能用 tag_name／target_commitish；编辑使用 params.changes，创建字段直接放在 params。完整 action 表、示例与错误恢复见 [MCP 模型调用指南](mcp-agent-guide.md)。
 
-v0.1.0-rc.4 在 MCP 初始化 instructions、工具描述及字段 Schema 中直接提供英文指引和完整示例，不要求用户向每个模型手动粘贴提示词。rc.3 及此前版本没有这项增强；升级后客户端需重载并重新发现工具。连接检查通过只代表初始化／发现成功，仍须验证模型实际生成参数及调用。
+`v0.1.0-rc.4` 在 MCP 初始化 instructions、工具描述及字段 Schema 中直接提供英文指引和部分示例；`v1.0.0` 起已为全部 41 个注册工具与 29 个写入 `action` 分支补齐 `inputSchema.examples`，无需向每个模型手动粘贴提示词。升级后客户端需重载并重新发现工具。连接检查通过只代表初始化／发现成功，仍须验证模型实际生成参数及调用。
 
 ## 配置位置与维护
 

@@ -12,27 +12,39 @@ import (
 	"github.com/Spring-Ocean/gitea-cli-so/internal/app"
 	"github.com/Spring-Ocean/gitea-cli-so/internal/app/issue"
 	"github.com/Spring-Ocean/gitea-cli-so/internal/app/write"
+	"github.com/Spring-Ocean/gitea-cli-so/internal/compat"
 	target "github.com/Spring-Ocean/gitea-cli-so/internal/context"
 	"github.com/Spring-Ocean/gitea-cli-so/internal/gitea"
 )
 
+// ReviewLineComment 描述随 PR 审查提交的单条代码行级评论。
+// Path 与 Body 必填，NewPosition 或 OldPosition 至少提供一个正整数行位置。
+type ReviewLineComment struct {
+	Path        string `json:"path"`
+	Body        string `json:"body"`
+	NewPosition int64  `json:"new_position,omitempty"`
+	OldPosition int64  `json:"old_position,omitempty"`
+}
+
 // Request 保存一个完整 PR 意图；只有 close／reopen 可以接受多个编号。
-// Changes 保留未提供与明确清空，ReviewID 非零表示提交已存在的待提交审查。
+// Changes 保留未提供与明确清空，ReviewID 非零表示提交或删除已存在的审查。
 type Request struct {
-	Operation    string        `json:"operation"`
-	Numbers      []int64       `json:"numbers,omitempty"`
-	Changes      issue.Changes `json:"changes"`
-	LabelRefs    []string      `json:"label_refs,omitempty"`
-	MilestoneRef string        `json:"milestone_ref,omitempty"`
-	Base         string        `json:"base,omitempty"`
-	Head         string        `json:"head,omitempty"`
-	Users        []string      `json:"reviewers,omitempty"`
-	Teams        []string      `json:"team_reviewers,omitempty"`
-	Event        string        `json:"event,omitempty"`
-	Commit       string        `json:"commit,omitempty"`
-	ReviewID     int64         `json:"review_id,omitempty"`
-	Method       string        `json:"method,omitempty"`
-	DeleteBranch bool          `json:"delete_branch"`
+	Operation    string              `json:"operation"`
+	Numbers      []int64             `json:"numbers,omitempty"`
+	CommentID    int64               `json:"comment_id,omitempty"`
+	Changes      issue.Changes       `json:"changes"`
+	LabelRefs    []string            `json:"label_refs,omitempty"`
+	MilestoneRef string              `json:"milestone_ref,omitempty"`
+	Base         string              `json:"base,omitempty"`
+	Head         string              `json:"head,omitempty"`
+	Users        []string            `json:"reviewers,omitempty"`
+	Teams        []string            `json:"team_reviewers,omitempty"`
+	Event        string              `json:"event,omitempty"`
+	Commit       string              `json:"commit,omitempty"`
+	ReviewID     int64               `json:"review_id,omitempty"`
+	Comments     []ReviewLineComment `json:"comments,omitempty"`
+	Method       string              `json:"method,omitempty"`
+	DeleteBranch bool                `json:"delete_branch"`
 }
 
 type prepared struct {
@@ -44,12 +56,14 @@ type prepared struct {
 // Preview 是固定请求、源目标分支和操作步骤的无敏感展示副本。
 // 修改该副本不会改变计划；失败目标也显示，不在确认后偷偷补选目标。
 type Preview struct {
-	Context     app.Context `json:"context"`
-	Request     Request     `json:"request"`
-	Targets     []app.Item  `json:"targets"`
-	Steps       []string    `json:"steps"`
-	Source      Branch      `json:"source,omitempty"`
-	Destination Branch      `json:"destination,omitempty"`
+	Context     app.Context    `json:"context"`
+	Request     Request        `json:"request"`
+	Targets     []app.Item     `json:"targets"`
+	Steps       []string       `json:"steps"`
+	Source      Branch         `json:"source,omitempty"`
+	Destination Branch         `json:"destination,omitempty"`
+	Review      *Review        `json:"review,omitempty"`
+	Comment     map[string]any `json:"comment,omitempty"`
 }
 
 // Plan 保存一次准备后的输入、远端快照和配置修订。
@@ -61,6 +75,8 @@ type Plan struct {
 	targets     []prepared
 	source      Branch
 	destination Branch
+	review      *Review
+	comment     map[string]any
 	steps       []string
 	consumed    atomic.Bool
 }
@@ -74,6 +90,8 @@ func (plan *Plan) Preview() (Preview, error) {
 		Steps:       plan.steps,
 		Source:      plan.source,
 		Destination: plan.destination,
+		Review:      plan.review,
+		Comment:     plan.comment,
 		Targets:     []app.Item{},
 	}
 	for _, target := range plan.targets {
@@ -102,8 +120,24 @@ func (plan *Plan) Preview() (Preview, error) {
 // Prepare 校验意图、身份、共同引用与远端状态，只做只读请求。
 // 创建解析已推送分支，合并检查仓库方法，旧版补充步骤明确进入预览。
 func (s Service) Prepare(ctx context.Context, input Request) (*Plan, error) {
-	if !s.Version.ExactMatch {
-		return nil, app.Wrap(app.CompatibilityError, "PR writes require an exact researched server version.", nil)
+	switch input.Operation {
+	case "pr.review.delete":
+		if err := s.Version.Require(compat.CapPRReviewDelete); err != nil {
+			return nil, err
+		}
+	case "pr.comment.edit", "pr.comment.delete":
+		if err := s.Version.Require(compat.CapCommentManage); err != nil {
+			return nil, err
+		}
+	default:
+		if !s.Version.ExactMatch {
+			return nil, app.Wrap(app.CompatibilityError, "PR writes require an exact researched server version.", nil)
+		}
+	}
+	if input.Operation == "pr.review.create" && len(input.Comments) > 0 {
+		if err := s.Version.Require(compat.CapPRReviewLineComment); err != nil {
+			return nil, err
+		}
 	}
 	encoded, err := json.Marshal(input)
 	if err != nil {
@@ -188,6 +222,25 @@ func (s Service) Prepare(ctx context.Context, input Request) (*Plan, error) {
 				return nil, app.Wrap(app.InvalidArgument, "--commit must be a full remote commit SHA.", nil)
 			}
 		}
+		if err == nil && request.Operation == "pr.review.delete" {
+			var review Review
+			path := connection.Base + "/pulls/" + strconv.FormatInt(number, 10) + "/reviews/" + strconv.FormatInt(request.ReviewID, 10)
+			if err := write.Read(ctx, connection.Client, path, &review); err != nil {
+				return nil, s.Version.ClassifyError(compat.CapPRReviewDelete, err)
+			}
+			plan.review = &review
+		} else if err != nil && request.Operation == "pr.review.delete" {
+			return nil, err
+		}
+		if err == nil && (request.Operation == "pr.comment.edit" || request.Operation == "pr.comment.delete") {
+			comment, ownErr := issue.VerifyCommentOwnership(ctx, connection.Client, connection.Base, number, request.CommentID)
+			if ownErr != nil {
+				return nil, s.Version.ClassifyError(compat.CapCommentManage, ownErr)
+			}
+			plan.comment = comment
+		} else if err != nil && (request.Operation == "pr.comment.edit" || request.Operation == "pr.comment.delete") {
+			return nil, err
+		}
 		plan.targets = append(plan.targets, prepared{
 			number: number,
 			before: value,
@@ -241,17 +294,50 @@ func validate(request *Request) error {
 		if hasFields || request.Base != "" {
 			return app.Wrap(app.InvalidArgument, "State and merge operations cannot include edit fields.", nil)
 		}
-	case "pr.comment.add", "pr.review.create":
+	case "pr.comment.add", "pr.comment.edit", "pr.review.create":
 		if hasMeta || request.Base != "" {
 			return app.Wrap(app.InvalidArgument, "Comments and reviews cannot include unrelated edit fields.", nil)
 		}
-		if request.Operation == "pr.comment.add" || request.Event != "approve" {
+		if request.Operation == "pr.comment.add" || request.Operation == "pr.comment.edit" {
 			if changes.Body == nil || strings.TrimSpace(*changes.Body) == "" {
-				return app.Wrap(app.InvalidArgument, "A non-empty discussion or review body is required.", nil)
+				return app.Wrap(app.InvalidArgument, "A non-empty discussion body is required.", nil)
+			}
+			if request.Operation == "pr.comment.edit" && request.CommentID < 1 {
+				return app.Wrap(app.InvalidArgument, "Comment IDs must be positive integers.", nil)
 			}
 		}
-		if request.Operation == "pr.review.create" && request.Event != "approve" && request.Event != "comment" && request.Event != "request-changes" {
-			return app.Wrap(app.InvalidArgument, "Review event must be approve, comment, or request-changes.", nil)
+		if request.Operation == "pr.review.create" {
+			if request.Event != "approve" && request.Event != "comment" && request.Event != "request-changes" {
+				return app.Wrap(app.InvalidArgument, "Review event must be approve, comment, or request-changes.", nil)
+			}
+			hasBody := changes.Body != nil && strings.TrimSpace(*changes.Body) != ""
+			if request.Event != "approve" && !hasBody && len(request.Comments) == 0 {
+				return app.Wrap(app.InvalidArgument, "A non-empty review body or at least one line comment is required.", nil)
+			}
+			if len(request.Comments) > 0 {
+				if request.ReviewID > 0 {
+					return app.Wrap(app.InvalidArgument, "Line comments cannot be combined with submitting an existing pending review_id.", nil)
+				}
+				if len(request.Comments) > 100 {
+					return app.Wrap(app.InvalidArgument, "Provide at most 100 review line comments.", nil)
+				}
+				for _, comment := range request.Comments {
+					if strings.TrimSpace(comment.Path) == "" || strings.TrimSpace(comment.Body) == "" {
+						return app.Wrap(app.InvalidArgument, "Each review line comment requires a non-empty path and body.", nil)
+					}
+					if comment.NewPosition < 0 || comment.OldPosition < 0 || (comment.NewPosition == 0 && comment.OldPosition == 0) {
+						return app.Wrap(app.InvalidArgument, "Each review line comment requires a positive new_position or old_position.", nil)
+					}
+				}
+			}
+		}
+	case "pr.comment.delete":
+		if hasFields || request.Base != "" || request.CommentID < 1 {
+			return app.Wrap(app.InvalidArgument, "Comment delete requires a positive comment_id and no edit fields.", nil)
+		}
+	case "pr.review.delete":
+		if hasFields || request.Base != "" || request.ReviewID < 1 {
+			return app.Wrap(app.InvalidArgument, "Review delete requires a positive review_id and no edit fields.", nil)
 		}
 	case "pr.reviewer.add":
 		if hasFields || request.Base != "" || len(request.Users)+len(request.Teams) == 0 {
@@ -263,8 +349,14 @@ func validate(request *Request) error {
 	if request.Operation != "pr.create" && request.Operation != "pr.reviewer.add" && len(request.Users)+len(request.Teams) > 0 {
 		return app.Wrap(app.InvalidArgument, "Reviewers belong to PR creation or reviewer add.", nil)
 	}
-	if request.Operation != "pr.review.create" && (request.Event != "" || request.Commit != "" || request.ReviewID != 0) {
-		return app.Wrap(app.InvalidArgument, "Review options belong to review create.", nil)
+	if request.Operation != "pr.review.create" && len(request.Comments) > 0 {
+		return app.Wrap(app.InvalidArgument, "Line comments belong to review create.", nil)
+	}
+	if request.Operation != "pr.review.create" && request.Operation != "pr.review.delete" && (request.Event != "" || request.Commit != "" || request.ReviewID != 0) {
+		return app.Wrap(app.InvalidArgument, "Review options belong to review create or delete.", nil)
+	}
+	if request.Operation == "pr.review.delete" && (request.Event != "" || request.Commit != "") {
+		return app.Wrap(app.InvalidArgument, "Review delete accepts only review_id.", nil)
 	}
 	if request.ReviewID < 0 || (request.Operation != "pr.merge" && (request.Method != "" || request.DeleteBranch)) {
 		return app.Wrap(app.InvalidArgument, "Merge or review options do not match this operation.", nil)

@@ -126,24 +126,32 @@ func addIssueCommands(root *cobra.Command, r *runtime) {
 		}
 		verbs := []string{"add", "remove"}
 		if kind == "comment" {
-			verbs = []string{"add"}
+			verbs = []string{"add", "edit", "delete"}
 		}
 		for _, verb := range verbs {
 			fields := &issueFields{}
 			var users []string
 			operation := "issue." + kind + "." + verb
+			use := verb + " [NUMBER]"
+			cmdArgs := cobra.MaximumNArgs(1)
+			if kind == "comment" && (verb == "edit" || verb == "delete") {
+				use = verb + " [NUMBER] [COMMENT_ID]"
+				cmdArgs = cobra.MaximumNArgs(2)
+			}
 			command := &cobra.Command{
-				Use:   verb + " [NUMBER]",
+				Use:   use,
 				Short: "Preview and " + verb + " issue " + kind + " values",
-				Args:  cobra.MaximumNArgs(1),
+				Args:  cmdArgs,
 				RunE: func(command *cobra.Command, args []string) error {
 					return r.runIssueWrite(command, operation, args, fields, users)
 				},
 			}
 			switch kind {
 			case "comment":
-				command.Flags().StringVar(&fields.body, "body", "", "Set a non-empty comment body")
-				command.Flags().StringVar(&fields.bodyFile, "body-file", "", "Read the comment body from a UTF-8 file")
+				if verb != "delete" {
+					command.Flags().StringVar(&fields.body, "body", "", "Set a non-empty comment body")
+					command.Flags().StringVar(&fields.bodyFile, "body-file", "", "Read the comment body from a UTF-8 file")
+				}
 			case "label":
 				command.Flags().StringArrayVar(&fields.labels, "label", nil, "Select an exact label name or ID; repeat for multiple labels")
 			case "assignee":
@@ -235,6 +243,17 @@ func (r *runtime) issueService(command *cobra.Command, write bool) (issue.Servic
 // runIssueWrite 完成必要输入、固定预览与入口确认后提交一次计划。
 // --yes 不补编号或字段，非终端缺参或未确认时业务写请求数为零。
 func (r *runtime) runIssueWrite(command *cobra.Command, operation string, args []string, fields *issueFields, users []string) error {
+	if !r.interactive(command) {
+		if !r.options.yes {
+			return app.Wrap(app.InvalidArgument, "Write commands require --yes in non-interactive mode.", nil)
+		}
+		if (operation == "issue.comment.edit" || operation == "issue.comment.delete") && len(args) < 2 {
+			return app.Wrap(app.InvalidArgument, "Provide both issue number and comment ID in non-interactive mode.", nil)
+		}
+		if operation == "issue.comment.edit" && !command.Flags().Changed("body") && !command.Flags().Changed("body-file") {
+			return app.Wrap(app.InvalidArgument, "Provide --body or --body-file when editing a comment.", nil)
+		}
+	}
 	service, err := r.issueService(command, true)
 	if err != nil {
 		return err
@@ -252,9 +271,32 @@ func (r *runtime) runIssueWrite(command *cobra.Command, operation string, args [
 		} else if operation == "issue.reopen" {
 			state = "closed"
 		}
-		request.Numbers, err = r.issueNumbers(command, service, args, multi, state)
+		issueArgs := args
+		if (operation == "issue.comment.edit" || operation == "issue.comment.delete") && len(args) > 0 {
+			issueArgs = args[:1]
+		}
+		request.Numbers, err = r.issueNumbers(command, service, issueArgs, multi, state)
 		if err != nil {
 			return err
+		}
+		if operation == "issue.comment.edit" || operation == "issue.comment.delete" {
+			if len(args) > 1 {
+				parsed, parseErr := strconv.ParseInt(args[1], 10, 64)
+				if parseErr != nil || parsed < 1 {
+					return app.Wrap(app.InvalidArgument, "Comment IDs must be positive integers.", parseErr)
+				}
+				request.CommentID = parsed
+			} else {
+				rawID, askErr := r.ask(command, "Comment ID")
+				if askErr != nil {
+					return askErr
+				}
+				parsed, parseErr := strconv.ParseInt(strings.TrimSpace(rawID), 10, 64)
+				if parseErr != nil || parsed < 1 {
+					return app.Wrap(app.InvalidArgument, "Comment IDs must be positive integers.", parseErr)
+				}
+				request.CommentID = parsed
+			}
 		}
 	}
 	if operation == "issue.create" && request.Changes.Title == nil {
@@ -278,7 +320,7 @@ func (r *runtime) runIssueWrite(command *cobra.Command, operation string, args [
 		}
 		request.Numbers = numbers
 	}
-	if operation == "issue.comment.add" && request.Changes.Body == nil {
+	if (operation == "issue.comment.add" || operation == "issue.comment.edit") && request.Changes.Body == nil {
 		value, err := r.ask(command, "Comment body")
 		if err != nil {
 			return err

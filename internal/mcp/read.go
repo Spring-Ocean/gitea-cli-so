@@ -12,6 +12,7 @@ import (
 	"github.com/Spring-Ocean/gitea-cli-so/internal/app/release"
 	"github.com/Spring-Ocean/gitea-cli-so/internal/app/repository"
 	"github.com/Spring-Ocean/gitea-cli-so/internal/app/session"
+	"github.com/Spring-Ocean/gitea-cli-so/internal/app/wiki"
 	"github.com/Spring-Ocean/gitea-cli-so/internal/app/write"
 	target "github.com/Spring-Ocean/gitea-cli-so/internal/context"
 )
@@ -40,6 +41,12 @@ type readInput struct {
 	Author               string   `json:"author"`
 	Ref                  string   `json:"ref"`
 	Tag                  string   `json:"tag"`
+	PageName             string   `json:"page_name"`
+	Format               string   `json:"format"`
+	ReviewID             int64    `json:"review_id"`
+	Head                 string   `json:"head"`
+	FilePath             string   `json:"filepath"`
+	Recursive            bool     `json:"recursive"`
 }
 
 // registerReads 注册已确认的全部远端读取，文件根仅控制固定 Git 工具。
@@ -76,6 +83,15 @@ func (h *Host) registerReads() {
 		{"release_list", "Read a bounded release page; search is evaluated using shared version-compatible filters."},
 		{"release_view", "Read a release by its exact tag, including numeric, slash and Unicode tags."},
 		{"release_asset_list", "Read one page of release attachment metadata without downloading arbitrary URLs."},
+		{"wiki_list", "List one bounded page of repository wiki pages with optional title/sub_url search."},
+		{"wiki_view", "Read one wiki page with decoded UTF-8 Markdown content (do not pass content_base64)."},
+		{"wiki_revisions", "List one page of commit revisions for a wiki page."},
+		{"pr_diff", "Read the bounded unified diff or patch of a verified pull request (use format=diff or patch)."},
+		{"pr_review_comments", "Read one page of inline code review comments for a specific PR review_id."},
+		{"repo_compare", "Compare two Git refs (base and head) for commit summaries and changed files."},
+		{"repo_content", "Read a remote directory listing or decoded UTF-8 text file without local Git."},
+		{"repo_raw", "Read bounded UTF-8 raw file content from a remote repository path without local Git."},
+		{"repo_tree", "Read one bounded page of the remote Git tree for a ref or default branch."},
 	}
 	if h.scope != nil || h.options.FollowWorkspace {
 		tools = append(tools, struct {
@@ -276,6 +292,10 @@ func (h *Host) read(ctx context.Context, name string, arguments map[string]json.
 			})
 		case "pr_view":
 			result, err = service.View(ctx, input.Index)
+		case "pr_diff":
+			result, err = service.Diff(ctx, input.Index, input.Format, "", int64(h.options.MaxOutput/2))
+		case "pr_review_comments":
+			result, err = service.ReviewComments(ctx, input.Index, input.ReviewID, input.Page, input.Limit, false)
 		default:
 			kind := strings.TrimPrefix(name, "pr_")
 			if name == "pr_comment_list" {
@@ -300,6 +320,28 @@ func (h *Host) read(ctx context.Context, name string, arguments map[string]json.
 		case "release_asset_list":
 			result, err = service.Assets(ctx, input.Tag, input.Page, input.Limit, false)
 		}
+	case strings.HasPrefix(name, "wiki_"):
+		service := wiki.Service{Service: shared}
+		switch name {
+		case "wiki_list":
+			result, err = service.List(ctx, wiki.Filter{
+				Search: input.Search,
+				Page:   input.Page,
+				Limit:  input.Limit,
+			})
+		case "wiki_view":
+			result, err = service.View(ctx, input.PageName)
+		case "wiki_revisions":
+			result, err = service.Revisions(ctx, input.PageName, input.Page, input.Limit, false)
+		}
+	case name == "repo_compare":
+		result, err = repository.Compare(ctx, state.Auth, state.Target, version, input.Base, input.Head, input.Page, input.Limit)
+	case name == "repo_content":
+		result, err = repository.Content(ctx, state.Auth, state.Target, version, input.FilePath, input.Ref)
+	case name == "repo_raw":
+		result, err = repository.Raw(ctx, state.Auth, state.Target, version, input.FilePath, input.Ref, "", int64(h.options.MaxOutput/2))
+	case name == "repo_tree":
+		result, err = repository.Tree(ctx, state.Auth, state.Target, version, input.Ref, input.Recursive, input.Page, input.Limit)
 	}
 	return businessResponse(state, result, err)
 }

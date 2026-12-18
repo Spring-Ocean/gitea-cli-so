@@ -9,6 +9,7 @@ import (
 	"unicode"
 
 	"github.com/Spring-Ocean/gitea-cli-so/internal/app"
+	"github.com/Spring-Ocean/gitea-cli-so/internal/compat"
 )
 
 // Request 表达一个明确 Issue 意图，创建无编号，其余写操作除状态转换外为单目标。
@@ -16,6 +17,7 @@ import (
 type Request struct {
 	Operation    string   `json:"operation"`
 	Numbers      []int64  `json:"numbers,omitempty"`
+	CommentID    int64    `json:"comment_id,omitempty"`
 	Changes      Changes  `json:"changes"`
 	Users        []string `json:"users,omitempty"`
 	LabelRefs    []string `json:"label_refs,omitempty"`
@@ -30,6 +32,7 @@ type Preview struct {
 	Changes       Changes         `json:"changes"`
 	Users         []string        `json:"users,omitempty"`
 	Targets       []PreviewTarget `json:"targets"`
+	Comment       map[string]any  `json:"comment,omitempty"`
 	LegacyWarning string          `json:"warning,omitempty"`
 }
 
@@ -53,6 +56,7 @@ type Plan struct {
 	request       Request
 	targetContext app.Context
 	targets       []preparedTarget
+	comment       map[string]any
 	revision      string
 	legacy        bool
 	consumed      atomic.Bool
@@ -67,6 +71,7 @@ func (plan *Plan) Preview() Preview {
 		Changes:   copyChanges(plan.request.Changes),
 		Users:     append([]string{}, plan.request.Users...),
 		Targets:   []PreviewTarget{},
+		Comment:   copyCommentMap(plan.comment),
 	}
 	for _, target := range plan.targets {
 		var failure *app.Error
@@ -110,7 +115,11 @@ func NormalizeNumbers(numbers []int64) ([]int64, error) {
 // Prepare 校验共同版本、输入、身份及所有目标，解析标签与里程碑后生成单次计划。
 // 此过程只读，不发送业务写入；单项目错误留在计划中，系统性错误立即返回。
 func (s Service) Prepare(ctx context.Context, input Request) (*Plan, error) {
-	if !s.Version.ExactMatch {
+	if input.Operation == "issue.comment.edit" || input.Operation == "issue.comment.delete" {
+		if err := s.Version.Require(compat.CapCommentManage); err != nil {
+			return nil, err
+		}
+	} else if !s.Version.ExactMatch {
 		return nil, app.Wrap(app.CompatibilityError, "Write semantics are not verified for this exact server version. Refresh instance evidence before continuing.", nil)
 	}
 	encoded, err := json.Marshal(input)
@@ -152,6 +161,15 @@ func (s Service) Prepare(ctx context.Context, input Request) (*Plan, error) {
 	for _, number := range request.Numbers {
 		value, err := get(ctx, client, base, number)
 		if err != nil && systemic(err) {
+			return nil, err
+		}
+		if err == nil && (request.Operation == "issue.comment.edit" || request.Operation == "issue.comment.delete") {
+			comment, ownErr := VerifyCommentOwnership(ctx, client, base, number, request.CommentID)
+			if ownErr != nil {
+				return nil, s.Version.ClassifyError(compat.CapCommentManage, ownErr)
+			}
+			plan.comment = comment
+		} else if err != nil && (request.Operation == "issue.comment.edit" || request.Operation == "issue.comment.delete") {
 			return nil, err
 		}
 		plan.targets = append(plan.targets, preparedTarget{
@@ -212,8 +230,10 @@ func validateRequest(request *Request) error {
 	switch request.Operation {
 	case "issue.create", "issue.edit":
 		unexpected = len(request.Users) > 0
-	case "issue.comment.add":
+	case "issue.comment.add", "issue.comment.edit":
 		unexpected = changes.Title != nil || hasCollection || hasLabels || len(request.Users) > 0
+	case "issue.comment.delete":
+		unexpected = changes.Title != nil || changes.Body != nil || hasCollection || hasLabels || len(request.Users) > 0
 	case "issue.assignee.add", "issue.assignee.remove":
 		unexpected = changes.Title != nil || changes.Body != nil || hasCollection || hasLabels
 	case "issue.label.add", "issue.label.remove":
@@ -236,9 +256,16 @@ func validateRequest(request *Request) error {
 		if changes.Title != nil || changes.Body != nil || changes.Assignees != nil || changes.Labels != nil || changes.Milestone != nil || len(request.Users) > 0 || len(request.LabelRefs) > 0 || request.MilestoneRef != "" {
 			return app.Wrap(app.InvalidArgument, "State transitions cannot include unrelated edit fields.", nil)
 		}
-	case "issue.comment.add":
+	case "issue.comment.add", "issue.comment.edit":
 		if changes.Body == nil || strings.TrimSpace(*changes.Body) == "" {
 			return app.Wrap(app.InvalidArgument, "A non-empty comment body is required.", nil)
+		}
+		if request.Operation == "issue.comment.edit" && request.CommentID < 1 {
+			return app.Wrap(app.InvalidArgument, "Comment IDs must be positive integers.", nil)
+		}
+	case "issue.comment.delete":
+		if request.CommentID < 1 {
+			return app.Wrap(app.InvalidArgument, "Comment IDs must be positive integers.", nil)
 		}
 	case "issue.assignee.add", "issue.assignee.remove":
 		if len(request.Users) == 0 {

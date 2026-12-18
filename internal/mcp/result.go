@@ -95,7 +95,8 @@ func (h *Host) reply(result response, name string) (*sdk.CallToolResult, map[str
 // isListTool 区分完整分页页与允许裁剪的详情正文。
 // PR 文件／提交同样属于列表，不能为了预算无声丢失页面内资源。
 func isListTool(name string) bool {
-	return strings.HasSuffix(name, "_list") || name == "pr_files" || name == "pr_commits"
+	return strings.HasSuffix(name, "_list") || name == "pr_files" || name == "pr_commits" ||
+		name == "wiki_revisions" || name == "pr_review_comments" || name == "repo_tree"
 }
 
 // compactResponse 深拷贝后仅保留执行结构及可定位资源字段。

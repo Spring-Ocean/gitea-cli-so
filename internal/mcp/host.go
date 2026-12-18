@@ -167,11 +167,14 @@ func NewHost(version string, environment *session.Environment, options Options, 
 	}
 	if options.AllowWrite {
 		host.register("write_prepare", prepareDescription, prepareSchema(options.AllowRawAPI), true, false, (*Host).prepare)
-		host.register("write_commit", "Commit the original immutable plan once. Repeated calls return its existing state or result; never resend unknown outcomes.", objectSchema(schema{
+		commitSchema := objectSchema(schema{
 			"plan_id": textSchema(true), "confirmation_token": textSchema(true),
-		}, "plan_id", "confirmation_token"), true, false, (*Host).commit)
+		}, "plan_id", "confirmation_token")
+		commitSchema["examples"] = toolExamples("write_commit")
+		host.register("write_commit", "Commit the original immutable plan once. Repeated calls return its existing state or result; never resend unknown outcomes.", commitSchema, true, false, (*Host).commit)
 		status := objectSchema(schema{"plan_id": textSchema(true), "request_id": textSchema(true)})
 		status["oneOf"] = []schema{{"required": []string{"plan_id"}}, {"required": []string{"request_id"}}}
+		status["examples"] = toolExamples("write_status")
 		host.register("write_status", "Inspect a process-local plan without executing it or requiring the remote server to be online.", status, true, true, (*Host).status)
 	}
 	return host, nil

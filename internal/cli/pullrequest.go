@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"strconv"
 	"strings"
@@ -24,6 +25,7 @@ type prOptions struct {
 	event        string
 	commit       string
 	reviewID     int64
+	commentsFile string
 	method       string
 	deleteBranch bool
 }
@@ -120,17 +122,27 @@ func addPRCommands(root *cobra.Command, r *runtime) {
 			command.Use = "list [NUMBER]"
 			parent := &cobra.Command{
 				Use:   "comment",
-				Short: "Read and add ordinary PR discussion comments",
+				Short: "Read, add, edit, and delete ordinary PR discussion comments",
 			}
-			parent.AddCommand(command, newPRWrite(r, "pr.comment.add", "add [NUMBER]"))
+			parent.AddCommand(
+				command,
+				newPRWrite(r, "pr.comment.add", "add [NUMBER]"),
+				newPRWrite(r, "pr.comment.edit", "edit [NUMBER] [COMMENT_ID]"),
+				newPRWrite(r, "pr.comment.delete", "delete [NUMBER] [COMMENT_ID]"),
+			)
 			group.AddCommand(parent)
 		case "reviews":
 			command.Use = "list [NUMBER]"
 			parent := &cobra.Command{
 				Use:   "review",
-				Short: "Read and submit PR-level reviews",
+				Short: "Read, submit, and delete PR reviews",
 			}
-			parent.AddCommand(command, newPRWrite(r, "pr.review.create", "create [NUMBER]"))
+			parent.AddCommand(
+				command,
+				newPRWrite(r, "pr.review.create", "create [NUMBER]"),
+				newPRReviewCommentsCommand(r),
+				newPRWrite(r, "pr.review.delete", "delete [NUMBER] [REVIEW_ID]"),
+			)
 			group.AddCommand(parent)
 		default:
 			group.AddCommand(command)
@@ -151,7 +163,108 @@ func addPRCommands(root *cobra.Command, r *runtime) {
 	}
 	reviewers.AddCommand(newPRWrite(r, "pr.reviewer.add", "add [NUMBER]"))
 	group.AddCommand(reviewers)
+	group.AddCommand(newPRDiffCommand(r))
 	root.AddCommand(group)
+}
+
+// newPRDiffCommand 注册 PR 统一 diff 或 patch 读取及落盘命令。
+// 非 JSON 且未指定 --output 时直接输出文本，截断时向 stderr 提示完整获取方式。
+func newPRDiffCommand(r *runtime) *cobra.Command {
+	format, outputFile := "diff", ""
+	command := &cobra.Command{
+		Use:   "diff [NUMBER]",
+		Short: "Read the unified diff or patch of a pull request",
+		Args:  cobra.MaximumNArgs(1),
+		RunE: func(command *cobra.Command, args []string) error {
+			if format != "diff" && format != "patch" {
+				return app.Wrap(app.InvalidArgument, "--format must be diff or patch.", nil)
+			}
+			base, err := r.commonService(command, false)
+			if err != nil {
+				return err
+			}
+			service := pullrequest.Service{Service: base}
+			numbers, err := r.prNumbers(command, service, args, false, "all", false)
+			if err != nil {
+				return err
+			}
+			result, err := service.Diff(command.Context(), numbers[0], format, outputFile, 0)
+			if err != nil {
+				return err
+			}
+			if !r.options.json && outputFile == "" {
+				if diffData, ok := result.Items[0].Data.(pullrequest.DiffResult); ok {
+					if _, writeErr := fmt.Fprint(command.OutOrStdout(), diffData.Content); writeErr != nil {
+						return app.Wrap(app.IOError, "Unable to write PR diff.", writeErr)
+					}
+					if diffData.Truncated {
+						fmt.Fprintln(command.ErrOrStderr(), "\nDiff truncated at 256 KiB. Use --output <file> for complete content.")
+					}
+					return nil
+				}
+			}
+			return r.printResult(command, result)
+		},
+	}
+	command.Flags().StringVar(&format, "format", "diff", "Output format: diff or patch")
+	command.Flags().StringVar(&outputFile, "output", "", "Save diff or patch to a new local path without overwriting")
+	return command
+}
+
+// newPRReviewCommentsCommand 注册查询指定 PR 审查下代码行级评论的只读命令。
+// 缺参时仅在交互终端引导输入或选择，非交互模式直接报参数错误。
+func newPRReviewCommentsCommand(r *runtime) *cobra.Command {
+	page, limit, all := 1, 30, false
+	command := &cobra.Command{
+		Use:   "comments [NUMBER] [REVIEW_ID]",
+		Short: "List inline line comments for a PR review",
+		Args:  cobra.MaximumNArgs(2),
+		RunE: func(command *cobra.Command, args []string) error {
+			if !r.interactive(command) && len(args) < 2 {
+				return app.Wrap(app.InvalidArgument, "Provide both PR number and review ID in non-interactive mode.", nil)
+			}
+			base, err := r.commonService(command, false)
+			if err != nil {
+				return err
+			}
+			service := pullrequest.Service{Service: base}
+			var prArgs []string
+			if len(args) > 0 {
+				prArgs = args[:1]
+			}
+			numbers, err := r.prNumbers(command, service, prArgs, false, "all", false)
+			if err != nil {
+				return err
+			}
+			var reviewID int64
+			if len(args) > 1 {
+				parsed, parseErr := strconv.ParseInt(args[1], 10, 64)
+				if parseErr != nil || parsed < 1 {
+					return app.Wrap(app.InvalidArgument, "Review IDs must be positive integers.", parseErr)
+				}
+				reviewID = parsed
+			} else {
+				rawID, askErr := r.ask(command, "Review ID")
+				if askErr != nil {
+					return askErr
+				}
+				parsed, parseErr := strconv.ParseInt(strings.TrimSpace(rawID), 10, 64)
+				if parseErr != nil || parsed < 1 {
+					return app.Wrap(app.InvalidArgument, "Review IDs must be positive integers.", parseErr)
+				}
+				reviewID = parsed
+			}
+			result, err := service.ReviewComments(command.Context(), numbers[0], reviewID, page, limit, all)
+			if err != nil {
+				return err
+			}
+			return r.printResult(command, result)
+		},
+	}
+	command.Flags().IntVar(&page, "page", 1, "Read this page")
+	command.Flags().IntVar(&limit, "limit", 30, "Read up to 100 review comments per page")
+	command.Flags().BoolVar(&all, "all", false, "Read subsequent pages within the 10000-item limit")
+	return command
 }
 
 // newPRWrite 为一个确定的写意图注册必要字段，不接收其他操作的隐藏参数。
@@ -163,6 +276,8 @@ func newPRWrite(r *runtime, operation, use string) *cobra.Command {
 		args = cobra.NoArgs
 	} else if operation == "pr.close" || operation == "pr.reopen" {
 		args = cobra.ArbitraryArgs
+	} else if operation == "pr.comment.edit" || operation == "pr.comment.delete" || operation == "pr.review.delete" {
+		args = cobra.MaximumNArgs(2)
 	}
 	command := &cobra.Command{
 		Use:   use,
@@ -181,13 +296,14 @@ func newPRWrite(r *runtime, operation, use string) *cobra.Command {
 			command.Flags().StringArrayVar(&options.users, "reviewer", nil, "Request an exact reviewer account; repeat as needed")
 			command.Flags().StringArrayVar(&options.teams, "team-reviewer", nil, "Request an exact organization team; repeat as needed")
 		}
-	case "pr.comment.add", "pr.review.create":
+	case "pr.comment.add", "pr.comment.edit", "pr.review.create":
 		command.Flags().StringVar(&options.fields.body, "body", "", "Set the discussion or review body")
 		command.Flags().StringVar(&options.fields.bodyFile, "body-file", "", "Read a UTF-8 body file up to 256 KiB")
 		if operation == "pr.review.create" {
 			command.Flags().StringVar(&options.event, "event", "", "Use approve, comment, or request-changes")
 			command.Flags().StringVar(&options.commit, "commit", "", "Review this full remote commit SHA; default is the confirmed PR head")
 			command.Flags().Int64Var(&options.reviewID, "review-id", 0, "Submit this existing pending review instead of creating another review")
+			command.Flags().StringVar(&options.commentsFile, "comments-file", "", "Read JSON array of inline review line comments from a UTF-8 file")
 		}
 	case "pr.reviewer.add":
 		command.Flags().StringArrayVar(&options.users, "user", nil, "Request an explicit API account; repeat as needed")
@@ -202,6 +318,17 @@ func newPRWrite(r *runtime, operation, use string) *cobra.Command {
 // runPRWrite 在 CLI 层补全缺参并展示不可变计划，随后提交一次。
 // 参数完整的非交互命令仍须 --yes；创建候选不自动 push 或默选其他 fork。
 func (r *runtime) runPRWrite(command *cobra.Command, operation string, args []string, options *prOptions) error {
+	if !r.interactive(command) {
+		if !r.options.yes {
+			return app.Wrap(app.InvalidArgument, "PR writes require complete input and --yes in non-interactive mode.", nil)
+		}
+		if (operation == "pr.comment.edit" || operation == "pr.comment.delete" || operation == "pr.review.delete") && len(args) < 2 {
+			return app.Wrap(app.InvalidArgument, "Provide both PR number and target ID in non-interactive mode.", nil)
+		}
+		if operation == "pr.comment.edit" && !command.Flags().Changed("body") && !command.Flags().Changed("body-file") {
+			return app.Wrap(app.InvalidArgument, "Provide --body or --body-file when editing a comment.", nil)
+		}
+	}
 	base, err := r.commonService(command, true)
 	if err != nil {
 		return err
@@ -225,6 +352,17 @@ func (r *runtime) runPRWrite(command *cobra.Command, operation string, args []st
 		ReviewID:     options.reviewID,
 		Method:       options.method,
 		DeleteBranch: options.deleteBranch,
+	}
+	if options.commentsFile != "" {
+		rawComments, readErr := readBodyFile(options.commentsFile)
+		if readErr != nil {
+			return readErr
+		}
+		var parsedComments []pullrequest.ReviewLineComment
+		if jsonErr := json.Unmarshal([]byte(rawComments), &parsedComments); jsonErr != nil {
+			return app.Wrap(app.InvalidArgument, "The comments file must be a valid JSON array of line comments.", jsonErr)
+		}
+		request.Comments = parsedComments
 	}
 	if operation == "pr.create" {
 		if request.Changes.Title == nil {
@@ -267,9 +405,50 @@ func (r *runtime) runPRWrite(command *cobra.Command, operation string, args []st
 		} else if operation == "pr.reopen" {
 			state = "closed"
 		}
-		request.Numbers, err = r.prNumbers(command, service, args, multi, state, multi || operation == "pr.merge")
+		var prArgs []string
+		if len(args) > 0 {
+			prArgs = args[:1]
+		}
+		request.Numbers, err = r.prNumbers(command, service, prArgs, multi, state, multi || operation == "pr.merge")
 		if err != nil {
 			return err
+		}
+		if operation == "pr.comment.edit" || operation == "pr.comment.delete" {
+			if len(args) > 1 {
+				parsed, parseErr := strconv.ParseInt(args[1], 10, 64)
+				if parseErr != nil || parsed < 1 {
+					return app.Wrap(app.InvalidArgument, "Comment IDs must be positive integers.", parseErr)
+				}
+				request.CommentID = parsed
+			} else {
+				rawID, askErr := r.ask(command, "Comment ID")
+				if askErr != nil {
+					return askErr
+				}
+				parsed, parseErr := strconv.ParseInt(strings.TrimSpace(rawID), 10, 64)
+				if parseErr != nil || parsed < 1 {
+					return app.Wrap(app.InvalidArgument, "Comment IDs must be positive integers.", parseErr)
+				}
+				request.CommentID = parsed
+			}
+		} else if operation == "pr.review.delete" {
+			if len(args) > 1 {
+				parsed, parseErr := strconv.ParseInt(args[1], 10, 64)
+				if parseErr != nil || parsed < 1 {
+					return app.Wrap(app.InvalidArgument, "Review IDs must be positive integers.", parseErr)
+				}
+				request.ReviewID = parsed
+			} else {
+				rawID, askErr := r.ask(command, "Review ID")
+				if askErr != nil {
+					return askErr
+				}
+				parsed, parseErr := strconv.ParseInt(strings.TrimSpace(rawID), 10, 64)
+				if parseErr != nil || parsed < 1 {
+					return app.Wrap(app.InvalidArgument, "Review IDs must be positive integers.", parseErr)
+				}
+				request.ReviewID = parsed
+			}
 		}
 	}
 	if operation == "pr.edit" && !options.fields.changed(command) && !command.Flags().Changed("title") && !command.Flags().Changed("base") {
@@ -306,7 +485,7 @@ func (r *runtime) runPRWrite(command *cobra.Command, operation string, args []st
 			return err
 		}
 	}
-	if (operation == "pr.comment.add" || (operation == "pr.review.create" && request.Event != "approve")) && request.Changes.Body == nil {
+	if (operation == "pr.comment.add" || operation == "pr.comment.edit" || (operation == "pr.review.create" && request.Event != "approve" && len(request.Comments) == 0)) && request.Changes.Body == nil {
 		value, err := r.ask(command, "Discussion or review body")
 		if err != nil {
 			return err

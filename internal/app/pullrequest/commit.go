@@ -11,6 +11,7 @@ import (
 	"github.com/Spring-Ocean/gitea-cli-so/internal/app"
 	"github.com/Spring-Ocean/gitea-cli-so/internal/app/issue"
 	"github.com/Spring-Ocean/gitea-cli-so/internal/app/write"
+	"github.com/Spring-Ocean/gitea-cli-so/internal/compat"
 	"github.com/Spring-Ocean/gitea-cli-so/internal/gitea"
 )
 
@@ -159,6 +160,42 @@ func (s Service) execute(ctx context.Context, connection *write.Connection, plan
 			execution.Resource = comment
 		}
 		return write.Step(execution, "comment", err)
+	case "pr.comment.edit":
+		if _, ownErr := issue.VerifyCommentOwnership(ctx, connection.Client, connection.Base, value.Number, request.CommentID); ownErr != nil {
+			return write.Step(execution, "comment_edit", s.Version.ClassifyError(compat.CapCommentManage, ownErr))
+		}
+		var comment issue.Comment
+		commentPath := connection.Base + "/issues/comments/" + strconv.FormatInt(request.CommentID, 10)
+		err = write.Send(ctx, connection.Client, http.MethodPatch, commentPath, map[string]any{"body": *request.Changes.Body}, &comment)
+		if err != nil {
+			return write.Step(execution, "comment_edit", s.Version.ClassifyError(compat.CapCommentManage, err))
+		}
+		if comment.ID < 1 || comment.Body != *request.Changes.Body {
+			return write.Step(execution, "comment_edit", app.Wrap(app.ResultUnknown, "The edited PR comment could not be verified. Check comments before retrying.", nil))
+		}
+		execution.Resource = comment
+		return write.Step(execution, "comment_edit", nil)
+	case "pr.comment.delete":
+		if _, ownErr := issue.VerifyCommentOwnership(ctx, connection.Client, connection.Base, value.Number, request.CommentID); ownErr != nil {
+			return write.Step(execution, "comment_delete", s.Version.ClassifyError(compat.CapCommentManage, ownErr))
+		}
+		commentPath := connection.Base + "/issues/comments/" + strconv.FormatInt(request.CommentID, 10)
+		response, delErr := connection.Client.Do(ctx, gitea.Request{
+			Method: http.MethodDelete,
+			Path:   commentPath,
+		})
+		if delErr != nil {
+			return write.Step(execution, "comment_delete", s.Version.ClassifyError(compat.CapCommentManage, delErr))
+		}
+		closeErr := response.Body.Close()
+		statusErr := gitea.StatusError(response.StatusCode)
+		if statusErr != nil {
+			return write.Step(execution, "comment_delete", s.Version.ClassifyError(compat.CapCommentManage, statusErr))
+		}
+		if closeErr != nil {
+			return write.Step(execution, "comment_delete", app.Wrap(app.ResultUnknown, "The PR comment delete response was interrupted.", closeErr))
+		}
+		return write.Step(execution, "comment_delete", nil)
 	case "pr.reviewer.add":
 		err = requestReviewers(ctx, connection, value.Number, request.Users, request.Teams)
 		return write.Step(execution, "request_reviewers", err)
@@ -169,6 +206,9 @@ func (s Service) execute(ctx context.Context, connection *write.Connection, plan
 			body = *request.Changes.Body
 		}
 		payload := map[string]any{"event": event, "body": body, "commit_id": request.Commit}
+		if len(request.Comments) > 0 {
+			payload["comments"] = request.Comments
+		}
 		reviewPath := path + "/reviews"
 		if request.ReviewID > 0 {
 			reviewPath += "/" + strconv.FormatInt(request.ReviewID, 10)
@@ -183,6 +223,9 @@ func (s Service) execute(ctx context.Context, connection *write.Connection, plan
 		}
 		var review Review
 		err = write.Send(ctx, connection.Client, http.MethodPost, reviewPath, payload, &review)
+		if err != nil && len(request.Comments) > 0 {
+			err = s.Version.ClassifyError(compat.CapPRReviewLineComment, err)
+		}
 		if err == nil && (review.ID < 1 || review.State != event || review.CommitID != request.Commit || review.Body != body) {
 			err = app.Wrap(app.ResultUnknown, "The submitted review could not be verified. Inspect reviews before retrying.", nil)
 		}
@@ -190,6 +233,29 @@ func (s Service) execute(ctx context.Context, connection *write.Connection, plan
 			execution.Resource = review
 		}
 		return write.Step(execution, "review", err)
+	case "pr.review.delete":
+		reviewPath := path + "/reviews/" + strconv.FormatInt(request.ReviewID, 10)
+		var existing Review
+		if err := write.Read(ctx, connection.Client, reviewPath, &existing); err != nil {
+			return write.Step(execution, "review_delete", s.Version.ClassifyError(compat.CapPRReviewDelete, err))
+		}
+		execution.Resource = existing
+		response, delErr := connection.Client.Do(ctx, gitea.Request{
+			Method: http.MethodDelete,
+			Path:   reviewPath,
+		})
+		if delErr != nil {
+			return write.Step(execution, "review_delete", s.Version.ClassifyError(compat.CapPRReviewDelete, delErr))
+		}
+		closeErr := response.Body.Close()
+		statusErr := gitea.StatusError(response.StatusCode)
+		if statusErr != nil {
+			return write.Step(execution, "review_delete", s.Version.ClassifyError(compat.CapPRReviewDelete, statusErr))
+		}
+		if closeErr != nil {
+			return write.Step(execution, "review_delete", app.Wrap(app.ResultUnknown, "The review delete response was interrupted.", closeErr))
+		}
+		return write.Step(execution, "review_delete", nil)
 	case "pr.merge":
 		return s.merge(ctx, connection, request, value, execution)
 	}

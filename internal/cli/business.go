@@ -27,6 +27,7 @@ func addBusinessCommands(root *cobra.Command, r *runtime, version string) {
 	addIssueCommands(root, r)
 	addPRCommands(root, r)
 	addReleaseCommands(root, r)
+	addWikiCommands(root, r)
 	addAPICommand(root, r)
 	instance := &cobra.Command{
 		Use:   "instance",
@@ -315,6 +316,9 @@ func addReadCommands(root *cobra.Command, r *runtime) {
 			command.Flags().BoolVar(&query.All, "all", false, "Read subsequent pages, bounded at 10000 items")
 		}
 		group.AddCommand(command)
+	}
+	if repoGroup := groups["repo"]; repoGroup != nil {
+		addRepoCodeCommands(repoGroup, r)
 	}
 }
 

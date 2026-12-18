@@ -24,7 +24,7 @@ A CLI for self-hosted Gitea. Manage repositories, issues, pull requests, and rel
 | 能力 / Feature | 使用方式 / How it works |
 | --- | --- |
 | 交互工作台 / Interactive workspace | 在项目目录运行 `sotea`，自动识别仓库；浏览账户、组织和仓库，查看详情并逐步执行操作。<br>Run `sotea` in a project directory to detect the repository, browse accounts, organizations, and repositories, view details, and follow guided operations. |
-| 开发流程 / Development workflows | 创建和管理 Issue、讨论与审查 PR、合并代码、准备和发布 Release、上传附件。<br>Create and manage issues, discuss and review pull requests, merge changes, prepare and publish releases, and upload assets. |
+| 开发流程 / Development workflows | 创建和管理 Issue、讨论与审查 PR（含 Diff/Patch 与行级评论）、管理 Wiki 页面、查阅远端代码文件与目录树、合并代码、准备和发布 Release、上传附件。<br>Create and manage issues, discuss and review PRs (including diff/patch and line comments), manage wiki pages, browse remote files and trees, merge changes, prepare and publish releases, and upload assets. |
 | Git 与 API / Git and API | 调用系统 Git，复用经过身份验证的 HTTPS Git 凭证；通过 `sotea api` 调用当前账号有权访问的 Gitea API。<br>Use system Git and verified HTTPS Git credentials. Call Gitea APIs available to the selected account through `sotea api`. |
 | AI 客户端接入 / AI client integrations | 内置 stdio MCP，提供 Codex、Claude Code、Cursor、VS Code 配置向导；支持跟随客户端项目。<br>Built-in stdio MCP with setup wizards for Codex, Claude Code, Cursor, and VS Code, including support for following the client's project. |
 | 自动化 / Automation | 业务命令支持 JSON、明确的退出码和非交互运行；写操作默认预览确认。<br>Business commands provide JSON output, defined exit codes, and non-interactive execution. Writes require a preview and confirmation by default. |
@@ -158,8 +158,12 @@ sotea --instance team --repo owner/repository issue list
 ```sh
 sotea issue view 42
 sotea issue close
+sotea wiki view Home
 sotea pr list
+sotea pr diff 42
 sotea pr review create 42 --event approve
+sotea repo content README.md --ref main
+sotea repo compare main...feature/login
 sotea release create v1.0.0 --target main --notes-file release-notes.md
 sotea --workdir /path/to/project git -- status
 ```

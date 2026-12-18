@@ -19,7 +19,7 @@ Windows 目标包含 PowerShell 5.1，Windows 11 另验证 PowerShell 7.6；终�
 
 ## Gitea
 
-以下七个精确版本必须支持首版共同功能，当前候选的认证、仓库、Issue、PR、Release、通用 API 代表性流程及 MCP 业务回归均已通过：
+以下七个精确版本必须支持首版共同功能，当前候选的认证、仓库、Issue、PR、Release、Wiki CRUD 与修订历史、远端代码/目录树/分支对比、PR Diff/Patch 与代码行级审查、Issue/PR 评论编辑删除、通用 API 代表性流程及 MCP 业务回归均已通过：
 
 | Gitea 版本 | 共同业务 CLI／MCP 回归 |
 | --- | --- |
@@ -31,7 +31,7 @@ Windows 目标包含 PowerShell 5.1，Windows 11 另验证 PowerShell 7.6；终�
 | 1.23.8 | 通过 |
 | 1.22.6 | 通过 |
 
-这些结果来自固定的隔离实例和本机候选程序，不代表任意插件、定制构建、所有 API 端点或全部客户端／操作系统组合已验证。
+这些结果来自固定的隔离实例和本机候选程序，不代表任意插件、定制构建、所有 API 端点或全部客户端／操作系统组合已验证。另外，在上述七个实测版本中，若 Gitea 服务端配置 `DEFAULT_BRANCH=main` 且仓库 Wiki 尚未初始化，首次调用 `POST /wiki/new` 会写入 `refs/heads/main` 而 `GET /wiki/page/{pageName}` 读取 `refs/heads/master`，因此这七个版本的 Wiki CLI 与 MCP 回归是在对应同版锁定镜像的 `DEFAULT_BRANCH=master` 隔离容器中完成验证的。
 
 sotea 通过实例版本证据选择共同业务的兼容策略，最终仍受账号权限及服务器配置约束。版本声明不能证明所有端点可用；未知版本不会被自动标为已经兼容。`sotea instance info` 可查看版本证据；通用 `api` 保留明确请求的原始语义。
 
